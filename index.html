@@ -189,11 +189,14 @@ const GRAVITY = 0.3;
 const BALL_RADIUS = 10;
 const WALL_RESTITUTION = 0.7;
 const FRICTION = 0.995;
+const MAX_SPEED = 22;  // cap to prevent runaway acceleration
 
 // ===================== BLOCK TYPES =====================
 const BLOCK_TYPES = {
-  RED:    { id: 'RED',    color: '#e74c3c', restitution: 0.95, name: 'レッド',    desc: '超高反発' },
-  ORANGE: { id: 'ORANGE', color: '#e67e22', restitution: 0.75, name: 'オレンジ',  desc: '高反発' },
+  ULTRA:  { id: 'ULTRA',  color: '#ff4dff', restitution: 1.50, name: 'ウルトラ',  desc: '超加速反発' },
+  SUPER:  { id: 'SUPER',  color: '#ff2a6d', restitution: 1.20, name: 'スーパー',  desc: '加速反発' },
+  RED:    { id: 'RED',    color: '#e74c3c', restitution: 1.00, name: 'レッド',    desc: '完全反発' },
+  ORANGE: { id: 'ORANGE', color: '#e67e22', restitution: 0.80, name: 'オレンジ',  desc: '高反発' },
   YELLOW: { id: 'YELLOW', color: '#f1c40f', restitution: 0.60, name: 'イエロー',  desc: '中反発' },
   GREEN:  { id: 'GREEN',  color: '#2ecc71', restitution: 0.40, name: 'グリーン',  desc: '低反発' },
   BLUE:   { id: 'BLUE',   color: '#3498db', restitution: 0.20, name: 'ブルー',    desc: '超低反発' },
@@ -206,42 +209,58 @@ const BLOCK_TYPES = {
 const STAGES = [
   {
     name: 'ステージ 1',
-    desc: 'まずは基本を覚えよう',
+    desc: 'チュートリアル。下にあるゴールへ導こう',
     lives: 3,
-    launch: { col: 1, row: 2, angle: 25, speed: 7 },
-    goal: { col: 17, row: 2, w: 2, h: 2 },
+    launch: { col: 1, row: 1, angle: 20, speed: 6 },
+    goal: { col: 17, row: 11, w: 2, h: 2 },
     fixedBlocks: [
-      { col: 5, row: 8, type: 'BLUE' },
-      { col: 6, row: 8, type: 'BLUE' },
-      { col: 7, row: 8, type: 'BLUE' },
-      { col: 13, row: 5, type: 'RED' },
-      { col: 14, row: 5, type: 'RED' },
+      { col: 6,  row: 6, type: 'GREEN' },
+      { col: 7,  row: 6, type: 'GREEN' },
+      { col: 13, row: 9, type: 'YELLOW' },
+      { col: 14, row: 9, type: 'YELLOW' },
     ],
-    palette: { RED: 2, GREEN: 2, YELLOW: 2 },
+    palette: { RED: 2, YELLOW: 2, GREEN: 2, BLUE: 1 },
   },
   {
     name: 'ステージ 2',
-    desc: '反発係数を活かせ',
+    desc: '反発係数を組合せろ',
     lives: 3,
-    launch: { col: 1, row: 1, angle: 40, speed: 8 },
-    goal: { col: 17, row: 1, w: 2, h: 2 },
+    launch: { col: 1, row: 2, angle: 30, speed: 7 },
+    goal: { col: 17, row: 6, w: 2, h: 2 },
     fixedBlocks: [
-      { col: 4,  row: 6,  type: 'PURPLE' },
-      { col: 4,  row: 7,  type: 'PURPLE' },
-      { col: 4,  row: 8,  type: 'PURPLE' },
-      { col: 9,  row: 10, type: 'RED' },
-      { col: 10, row: 10, type: 'RED' },
-      { col: 15, row: 7,  type: 'BLUE' },
-      { col: 15, row: 8,  type: 'BLUE' },
-      { col: 15, row: 9,  type: 'BLUE' },
+      { col: 5,  row: 10, type: 'PURPLE' },
+      { col: 6,  row: 10, type: 'PURPLE' },
+      { col: 9,  row: 12, type: 'RED' },
+      { col: 10, row: 12, type: 'RED' },
+      { col: 11, row: 12, type: 'RED' },
+      { col: 14, row: 9,  type: 'BLUE' },
     ],
-    palette: { RED: 1, ORANGE: 2, YELLOW: 1, GREEN: 1, PURPLE: 1 },
+    palette: { SUPER: 1, RED: 1, ORANGE: 2, YELLOW: 1, GREEN: 1 },
   },
   {
     name: 'ステージ 3',
-    desc: '上級者向け難関ステージ',
+    desc: 'ウルトラ反発で高く跳べ',
     lives: 3,
-    launch: { col: 0, row: 0, angle: 55, speed: 9 },
+    launch: { col: 1, row: 2, angle: 45, speed: 7 },
+    goal: { col: 17, row: 1, w: 2, h: 2 },
+    fixedBlocks: [
+      { col: 4,  row: 7,  type: 'PURPLE' },
+      { col: 4,  row: 8,  type: 'PURPLE' },
+      { col: 8,  row: 11, type: 'BLUE' },
+      { col: 9,  row: 11, type: 'BLUE' },
+      { col: 13, row: 8,  type: 'YELLOW' },
+      { col: 14, row: 8,  type: 'YELLOW' },
+      { col: 16, row: 5,  type: 'PURPLE' },
+      { col: 11, row: 3,  type: 'BLUE' },
+      { col: 12, row: 3,  type: 'BLUE' },
+    ],
+    palette: { ULTRA: 1, SUPER: 1, RED: 1, ORANGE: 1, GREEN: 1, PURPLE: 1 },
+  },
+  {
+    name: 'ステージ 4',
+    desc: '狭き道を抜けろ',
+    lives: 3,
+    launch: { col: 0, row: 0, angle: 50, speed: 8 },
     goal: { col: 18, row: 0, w: 2, h: 2 },
     fixedBlocks: [
       { col: 3,  row: 4,  type: 'PURPLE' },
@@ -250,15 +269,15 @@ const STAGES = [
       { col: 3,  row: 7,  type: 'PURPLE' },
       { col: 8,  row: 3,  type: 'BLUE' },
       { col: 8,  row: 4,  type: 'BLUE' },
-      { col: 12, row: 8,  type: 'RED' },
-      { col: 13, row: 8,  type: 'RED' },
-      { col: 16, row: 5,  type: 'PURPLE' },
+      { col: 12, row: 9,  type: 'RED' },
+      { col: 13, row: 9,  type: 'RED' },
       { col: 16, row: 6,  type: 'PURPLE' },
-      { col: 11, row: 11, type: 'ORANGE' },
-      { col: 12, row: 11, type: 'ORANGE' },
-      { col: 13, row: 11, type: 'ORANGE' },
+      { col: 16, row: 7,  type: 'PURPLE' },
+      { col: 10, row: 12, type: 'ORANGE' },
+      { col: 11, row: 12, type: 'ORANGE' },
+      { col: 12, row: 12, type: 'ORANGE' },
     ],
-    palette: { RED: 1, ORANGE: 1, YELLOW: 2, GREEN: 1, PURPLE: 1 },
+    palette: { ULTRA: 1, SUPER: 2, RED: 1, YELLOW: 1, GREEN: 1, PURPLE: 1 },
   },
 ];
 
@@ -330,6 +349,13 @@ function stepPhysics() {
   // Friction (air)
   ball.vx *= FRICTION;
   ball.vy *= FRICTION;
+
+  // Clamp max speed (prevents runaway acceleration from >100% blocks)
+  const sp = Math.hypot(ball.vx, ball.vy);
+  if (sp > MAX_SPEED) {
+    ball.vx = (ball.vx / sp) * MAX_SPEED;
+    ball.vy = (ball.vy / sp) * MAX_SPEED;
+  }
 
   // Move
   ball.x += ball.vx;
@@ -668,8 +694,16 @@ function drawLaunchIndicator() {
 
 function drawBlocks() {
   for (const block of state.blocks) {
+    // Glow for >100% restitution blocks
+    if (block.type.restitution > 1.0) {
+      const pulse = 0.5 + 0.5 * Math.sin(state.frameCount * 0.1);
+      ctx.shadowBlur = 8 + 6 * pulse;
+      ctx.shadowColor = block.type.color;
+    }
+
     ctx.fillStyle = block.type.color;
     ctx.fillRect(block.x + 1, block.y + 1, block.w - 2, block.h - 2);
+    ctx.shadowBlur = 0;
 
     // Shine effect
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
@@ -683,7 +717,7 @@ function drawBlocks() {
     }
 
     // Restitution label
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.font = 'bold 10px Arial';
     ctx.textAlign = 'center';
     ctx.fillText(Math.round(block.type.restitution * 100) + '%',
