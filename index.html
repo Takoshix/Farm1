@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>バウンスパズル</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0f0f1a;
+  color: #eee;
+  font-family: 'Segoe UI', Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  padding: 16px;
+  gap: 12px;
+}
+h1 {
+  color: #e94560;
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+#game-container {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+#canvas-wrapper {
+  position: relative;
+}
+#gameCanvas {
+  border: 2px solid #e94560;
+  display: block;
+  cursor: crosshair;
+  background: #1a1a2e;
+}
+#ui-panel {
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel-box {
+  background: #16213e;
+  border: 1px solid #0f3460;
+  border-radius: 8px;
+  padding: 12px;
+}
+.panel-box h3 {
+  color: #e94560;
+  font-size: 12px;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+#stage-info { font-size: 13px; line-height: 1.8; }
+#launch-info { font-size: 13px; line-height: 1.8; color: #aef; }
+.block-btn {
+  width: 100%;
+  padding: 7px 8px;
+  margin-bottom: 5px;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+  color: #fff;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: all 0.15s;
+}
+.block-btn:hover { filter: brightness(1.2); }
+.block-btn.selected { border-color: #fff; box-shadow: 0 0 8px rgba(255,255,255,0.4); }
+.block-btn .restitution { font-size: 10px; opacity: 0.85; }
+#btn-start {
+  width: 100%;
+  padding: 10px;
+  background: #e94560;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+  letter-spacing: 1px;
+  transition: background 0.2s;
+}
+#btn-start:hover { background: #c73050; }
+#btn-start:disabled { background: #555; cursor: not-allowed; }
+#btn-reset {
+  width: 100%;
+  padding: 8px;
+  background: #0f3460;
+  color: #aaa;
+  border: 1px solid #0f3460;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+#btn-reset:hover { background: #1a4a80; color: #fff; }
+#message-overlay {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.7);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+#message-overlay.visible {
+  opacity: 1;
+  pointer-events: all;
+}
+#message-title {
+  font-size: 36px;
+  font-weight: bold;
+  margin-bottom: 12px;
+}
+#message-sub {
+  font-size: 16px;
+  color: #aaa;
+  margin-bottom: 20px;
+}
+#message-overlay button {
+  padding: 10px 28px;
+  background: #e94560;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 16px;
+  cursor: pointer;
+}
+#lives-display {
+  font-size: 20px;
+  letter-spacing: 3px;
+}
+</style>
+</head>
+<body>
+<h1>バウンスパズル</h1>
+<div id="game-container">
+  <div id="canvas-wrapper">
+    <canvas id="gameCanvas" width="720" height="540"></canvas>
+    <div id="message-overlay">
+      <div id="message-title"></div>
+      <div id="message-sub"></div>
+      <button id="btn-message-action"></button>
+    </div>
+  </div>
+  <div id="ui-panel">
+    <div class="panel-box">
+      <h3>ステージ情報</h3>
+      <div id="stage-info"></div>
+    </div>
+    <div class="panel-box">
+      <h3>発射情報</h3>
+      <div id="launch-info"></div>
+    </div>
+    <div class="panel-box">
+      <h3>ブロック選択</h3>
+      <div id="block-buttons"></div>
+      <div style="font-size:11px;color:#888;margin-top:4px">右クリックで削除</div>
+    </div>
+    <div class="panel-box">
+      <h3>残りライフ</h3>
+      <div id="lives-display"></div>
+    </div>
+    <button id="btn-start">スタート</button>
+    <button id="btn-reset">リセット</button>
+  </div>
+</div>
+
+<script>
+// ===================== CONSTANTS =====================
+const GRID = 36;
+const COLS = 20;
+const ROWS = 15;
+const W = COLS * GRID;  // 720
+const H = ROWS * GRID;  // 540
+const GRAVITY = 0.3;
+const BALL_RADIUS = 10;
+const WALL_RESTITUTION = 0.7;
+const FRICTION = 0.995;
+
+// ===================== BLOCK TYPES =====================
+const BLOCK_TYPES = {
+  RED:    { id: 'RED',    color: '#e74c3c', restitution: 0.95, name: 'レッド',    desc: '超高反発' },
+  ORANGE: { id: 'ORANGE', color: '#e67e22', restitution: 0.75, name: 'オレンジ',  desc: '高反発' },
+  YELLOW: { id: 'YELLOW', color: '#f1c40f', restitution: 0.60, name: 'イエロー',  desc: '中反発' },
+  GREEN:  { id: 'GREEN',  color: '#2ecc71', restitution: 0.40, name: 'グリーン',  desc: '低反発' },
+  BLUE:   { id: 'BLUE',   color: '#3498db', restitution: 0.20, name: 'ブルー',    desc: '超低反発' },
+  PURPLE: { id: 'PURPLE', color: '#9b59b6', restitution: 0.05, name: 'パープル',  desc: '衝撃吸収' },
+};
+
+// ===================== STAGES =====================
+// Block: { col, row, type, fixed }
+// Launch: { x, y, angle (deg from right, positive=down), speed }
+const STAGES = [
+  {
+    name: 'ステージ 1',
+    desc: 'まずは基本を覚えよう',
+    lives: 3,
+    launch: { col: 1, row: 2, angle: 25, speed: 7 },
+    goal: { col: 17, row: 2, w: 2, h: 2 },
+    fixedBlocks: [
+      { col: 5, row: 8, type: 'BLUE' },
+      { col: 6, row: 8, type: 'BLUE' },
+      { col: 7, row: 8, type: 'BLUE' },
+      { col: 13, row: 5, type: 'RED' },
+      { col: 14, row: 5, type: 'RED' },
+    ],
+    palette: { RED: 2, GREEN: 2, YELLOW: 2 },
+  },
+  {
+    name: 'ステージ 2',
+    desc: '反発係数を活かせ',
+    lives: 3,
+    launch: { col: 1, row: 1, angle: 40, speed: 8 },
+    goal: { col: 17, row: 1, w: 2, h: 2 },
+    fixedBlocks: [
+      { col: 4,  row: 6,  type: 'PURPLE' },
+      { col: 4,  row: 7,  type: 'PURPLE' },
+      { col: 4,  row: 8,  type: 'PURPLE' },
+      { col: 9,  row: 10, type: 'RED' },
+      { col: 10, row: 10, type: 'RED' },
+      { col: 15, row: 7,  type: 'BLUE' },
+      { col: 15, row: 8,  type: 'BLUE' },
+      { col: 15, row: 9,  type: 'BLUE' },
+    ],
+    palette: { RED: 1, ORANGE: 2, YELLOW: 1, GREEN: 1, PURPLE: 1 },
+  },
+  {
+    name: 'ステージ 3',
+    desc: '上級者向け難関ステージ',
+    lives: 3,
+    launch: { col: 0, row: 0, angle: 55, speed: 9 },
+    goal: { col: 18, row: 0, w: 2, h: 2 },
+    fixedBlocks: [
+      { col: 3,  row: 4,  type: 'PURPLE' },
+      { col: 3,  row: 5,  type: 'PURPLE' },
+      { col: 3,  row: 6,  type: 'PURPLE' },
+      { col: 3,  row: 7,  type: 'PURPLE' },
+      { col: 8,  row: 3,  type: 'BLUE' },
+      { col: 8,  row: 4,  type: 'BLUE' },
+      { col: 12, row: 8,  type: 'RED' },
+      { col: 13, row: 8,  type: 'RED' },
+      { col: 16, row: 5,  type: 'PURPLE' },
+      { col: 16, row: 6,  type: 'PURPLE' },
+      { col: 11, row: 11, type: 'ORANGE' },
+      { col: 12, row: 11, type: 'ORANGE' },
+      { col: 13, row: 11, type: 'ORANGE' },
+    ],
+    palette: { RED: 1, ORANGE: 1, YELLOW: 2, GREEN: 1, PURPLE: 1 },
+  },
+];
+
+// ===================== STATE =====================
+let state = {
+  phase: 'SETUP', // SETUP | RUNNING | DEAD | CLEAR | GAMEOVER
+  stageIdx: 0,
+  lives: 3,
+  ball: null,
+  blocks: [],         // all blocks (fixed + player)
+  playerBlocks: [],   // only player-placed blocks (grid coords)
+  palette: {},        // remaining counts
+  selectedType: 'RED',
+  mouseGX: -1,
+  mouseGY: -1,
+  trail: [],
+  frameCount: 0,
+};
+
+// ===================== CANVAS =====================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// ===================== STAGE LOADING =====================
+function loadStage(idx, keepLives) {
+  const s = STAGES[idx];
+  state.stageIdx = idx;
+  state.phase = 'SETUP';
+  if (!keepLives) state.lives = s.lives;
+
+  // Ball start
+  const lx = (s.launch.col + 0.5) * GRID;
+  const ly = (s.launch.row + 0.5) * GRID;
+  const rad = s.launch.angle * Math.PI / 180;
+  state.ball = {
+    x: lx, y: ly,
+    vx: Math.cos(rad) * s.launch.speed,
+    vy: Math.sin(rad) * s.launch.speed,
+    radius: BALL_RADIUS,
+    dead: false,
+  };
+
+  // Blocks
+  state.blocks = s.fixedBlocks.map(b => ({
+    x: b.col * GRID, y: b.row * GRID,
+    w: GRID, h: GRID,
+    type: BLOCK_TYPES[b.type],
+    fixed: true,
+    col: b.col, row: b.row,
+  }));
+  state.playerBlocks = [];
+
+  // Palette
+  state.palette = { ...s.palette };
+  state.trail = [];
+  state.frameCount = 0;
+
+  updateUI();
+  hideOverlay();
+}
+
+// ===================== PHYSICS =====================
+function stepPhysics() {
+  const ball = state.ball;
+  if (!ball || ball.dead) return;
+
+  // Gravity
+  ball.vy += GRAVITY;
+  // Friction (air)
+  ball.vx *= FRICTION;
+  ball.vy *= FRICTION;
+
+  // Move
+  ball.x += ball.vx;
+  ball.y += ball.vy;
+
+  // Wall collisions
+  if (ball.x - ball.radius < 0) {
+    ball.x = ball.radius;
+    ball.vx = Math.abs(ball.vx) * WALL_RESTITUTION;
+  }
+  if (ball.x + ball.radius > W) {
+    ball.x = W - ball.radius;
+    ball.vx = -Math.abs(ball.vx) * WALL_RESTITUTION;
+  }
+  if (ball.y - ball.radius < 0) {
+    ball.y = ball.radius;
+    ball.vy = Math.abs(ball.vy) * WALL_RESTITUTION;
+  }
+
+  // Block collisions
+  for (const block of state.blocks) {
+    resolveBlockCollision(ball, block);
+  }
+
+  // Bottom line = death
+  if (ball.y + ball.radius >= H) {
+    ball.dead = true;
+    onDeath();
+    return;
+  }
+
+  // Goal check
+  const goal = STAGES[state.stageIdx].goal;
+  const gx = goal.col * GRID;
+  const gy = goal.row * GRID;
+  const gw = goal.w * GRID;
+  const gh = goal.h * GRID;
+  if (ball.x + ball.radius > gx && ball.x - ball.radius < gx + gw &&
+      ball.y + ball.radius > gy && ball.y - ball.radius < gy + gh) {
+    onStageClear();
+    return;
+  }
+
+  // Trail
+  state.trail.push({ x: ball.x, y: ball.y });
+  if (state.trail.length > 60) state.trail.shift();
+}
+
+function resolveBlockCollision(ball, block) {
+  // Closest point on rect to ball center
+  const cx = Math.max(block.x, Math.min(ball.x, block.x + block.w));
+  const cy = Math.max(block.y, Math.min(ball.y, block.y + block.h));
+
+  const dx = ball.x - cx;
+  const dy = ball.y - cy;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= ball.radius * ball.radius) return;
+
+  const dist = Math.sqrt(distSq);
+  if (dist === 0) return;
+
+  const nx = dx / dist;
+  const ny = dy / dist;
+
+  // Push ball out
+  const overlap = ball.radius - dist;
+  ball.x += nx * overlap;
+  ball.y += ny * overlap;
+
+  // Reflect velocity with restitution
+  const e = block.type.restitution;
+  const dot = ball.vx * nx + ball.vy * ny;
+  if (dot < 0) { // only if moving toward block
+    ball.vx -= (1 + e) * dot * nx;
+    ball.vy -= (1 + e) * dot * ny;
+  }
+}
+
+// ===================== EVENTS =====================
+function onDeath() {
+  state.lives--;
+  if (state.lives <= 0) {
+    state.phase = 'GAMEOVER';
+    showOverlay('ゲームオーバー', 'ライフがなくなりました', 'もう一度', () => loadStage(state.stageIdx));
+  } else {
+    state.phase = 'DEAD';
+    showOverlay('アウト！', `残りライフ: ${state.lives}`, 'リトライ', () => loadStage(state.stageIdx, true));
+  }
+  updateUI();
+}
+
+function onStageClear() {
+  state.phase = 'CLEAR';
+  const nextIdx = state.stageIdx + 1;
+  if (nextIdx < STAGES.length) {
+    showOverlay('ステージクリア！', `次は「${STAGES[nextIdx].name}」へ`, '次のステージ', () => loadStage(nextIdx));
+  } else {
+    showOverlay('全ステージクリア！', 'おめでとうございます！', 'タイトルへ', () => loadStage(0));
+  }
+}
+
+// ===================== INPUT =====================
+function getGridPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  return { col: Math.floor(x / GRID), row: Math.floor(y / GRID) };
+}
+
+canvas.addEventListener('mousemove', e => {
+  const { col, row } = getGridPos(e);
+  state.mouseGX = col;
+  state.mouseGY = row;
+});
+canvas.addEventListener('mouseleave', () => {
+  state.mouseGX = -1;
+  state.mouseGY = -1;
+});
+
+canvas.addEventListener('click', e => {
+  if (state.phase !== 'SETUP') return;
+  const { col, row } = getGridPos(e);
+  tryPlaceBlock(col, row);
+});
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (state.phase !== 'SETUP') return;
+  const { col, row } = getGridPos(e);
+  tryRemoveBlock(col, row);
+});
+
+function tryPlaceBlock(col, row) {
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return;
+
+  // Can't place on fixed blocks or launch zone or goal
+  const s = STAGES[state.stageIdx];
+  if (col === s.launch.col && row === s.launch.row) return;
+
+  const goal = s.goal;
+  if (col >= goal.col && col < goal.col + goal.w &&
+      row >= goal.row && row < goal.row + goal.h) return;
+
+  // Check overlap with existing blocks
+  for (const b of state.blocks) {
+    if (b.col === col && b.row === row) return;
+  }
+
+  const type = state.selectedType;
+  if (!state.palette[type] || state.palette[type] <= 0) return;
+
+  state.palette[type]--;
+  const block = {
+    x: col * GRID, y: row * GRID,
+    w: GRID, h: GRID,
+    type: BLOCK_TYPES[type],
+    fixed: false,
+    col, row,
+  };
+  state.blocks.push(block);
+  state.playerBlocks.push(block);
+  updateUI();
+}
+
+function tryRemoveBlock(col, row) {
+  const idx = state.playerBlocks.findIndex(b => b.col === col && b.row === row);
+  if (idx === -1) return;
+  const block = state.playerBlocks[idx];
+  state.palette[block.type.id] = (state.palette[block.type.id] || 0) + 1;
+  state.playerBlocks.splice(idx, 1);
+  state.blocks = state.blocks.filter(b => b !== block);
+  updateUI();
+}
+
+document.getElementById('btn-start').addEventListener('click', () => {
+  if (state.phase !== 'SETUP') return;
+  state.phase = 'RUNNING';
+  document.getElementById('btn-start').disabled = true;
+  updateUI();
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  loadStage(state.stageIdx, state.phase !== 'GAMEOVER');
+});
+
+document.getElementById('btn-message-action').addEventListener('click', () => {
+  // callback stored in overlay
+  if (overlayCallback) overlayCallback();
+});
+
+// ===================== OVERLAY =====================
+let overlayCallback = null;
+function showOverlay(title, sub, btnText, cb) {
+  overlayCallback = cb;
+  document.getElementById('message-title').textContent = title;
+  document.getElementById('message-sub').textContent = sub;
+  document.getElementById('btn-message-action').textContent = btnText;
+  document.getElementById('message-overlay').classList.add('visible');
+}
+function hideOverlay() {
+  document.getElementById('message-overlay').classList.remove('visible');
+  overlayCallback = null;
+}
+
+// ===================== UI UPDATE =====================
+function updateUI() {
+  const s = STAGES[state.stageIdx];
+
+  // Stage info
+  document.getElementById('stage-info').innerHTML =
+    `<b>${s.name}</b><br>${s.desc}<br>`;
+
+  // Launch info
+  const deg = s.launch.angle;
+  const speed = s.launch.speed;
+  const dirs = deg < 15 ? '→' : deg < 35 ? '↘' : deg < 55 ? '↓↘' : '↓';
+  document.getElementById('launch-info').innerHTML =
+    `方向: ${dirs} ${deg}°<br>速度: ${speed}`;
+
+  // Lives
+  document.getElementById('lives-display').textContent =
+    '❤️'.repeat(state.lives) + (state.lives < s.lives ? '🖤'.repeat(s.lives - state.lives) : '');
+
+  // Block buttons
+  const container = document.getElementById('block-buttons');
+  container.innerHTML = '';
+  for (const [id, bt] of Object.entries(BLOCK_TYPES)) {
+    if (!(id in s.palette)) continue;
+    const count = state.palette[id] || 0;
+    const btn = document.createElement('button');
+    btn.className = 'block-btn' + (state.selectedType === id ? ' selected' : '');
+    btn.style.background = bt.color;
+    btn.style.opacity = count > 0 ? '1' : '0.4';
+    btn.innerHTML = `<span>${bt.name}</span><span class="restitution">反発${Math.round(bt.restitution*100)}% ×${count}</span>`;
+    btn.addEventListener('click', () => {
+      state.selectedType = id;
+      updateUI();
+    });
+    container.appendChild(btn);
+  }
+
+  // Start button
+  const startBtn = document.getElementById('btn-start');
+  startBtn.disabled = state.phase !== 'SETUP';
+}
+
+// ===================== RENDERING =====================
+function drawGrid() {
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * GRID, 0);
+    ctx.lineTo(c * GRID, H);
+    ctx.stroke();
+  }
+  for (let r = 0; r <= ROWS; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * GRID);
+    ctx.lineTo(W, r * GRID);
+    ctx.stroke();
+  }
+}
+
+function drawBottomLine() {
+  ctx.strokeStyle = '#e94560';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, H - 2);
+  ctx.lineTo(W, H - 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(233,69,96,0.1)';
+  ctx.fillRect(0, H - GRID, W, GRID);
+
+  ctx.fillStyle = 'rgba(233,69,96,0.6)';
+  ctx.font = '11px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('DANGER ZONE', W / 2, H - 8);
+}
+
+function drawGoal() {
+  const goal = STAGES[state.stageIdx].goal;
+  const gx = goal.col * GRID;
+  const gy = goal.row * GRID;
+  const gw = goal.w * GRID;
+  const gh = goal.h * GRID;
+
+  const pulse = 0.6 + 0.4 * Math.sin(state.frameCount * 0.05);
+  ctx.fillStyle = `rgba(0,255,150,${0.2 * pulse})`;
+  ctx.fillRect(gx, gy, gw, gh);
+  ctx.strokeStyle = `rgba(0,255,150,${0.8 * pulse})`;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(gx, gy, gw, gh);
+
+  ctx.fillStyle = `rgba(0,255,150,${pulse})`;
+  ctx.font = 'bold 13px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('GOAL', gx + gw / 2, gy + gh / 2 + 5);
+}
+
+function drawLaunchIndicator() {
+  const s = STAGES[state.stageIdx];
+  const lx = (s.launch.col + 0.5) * GRID;
+  const ly = (s.launch.row + 0.5) * GRID;
+  const rad = s.launch.angle * Math.PI / 180;
+
+  if (state.phase === 'SETUP') {
+    // Arrow showing launch direction
+    const len = 60;
+    const ex = lx + Math.cos(rad) * len;
+    const ey = ly + Math.sin(rad) * len;
+
+    ctx.strokeStyle = 'rgba(255,220,50,0.8)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Arrowhead
+    const headLen = 10;
+    const angle = Math.atan2(ey - ly, ex - lx);
+    ctx.fillStyle = 'rgba(255,220,50,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - headLen * Math.cos(angle - 0.4), ey - headLen * Math.sin(angle - 0.4));
+    ctx.lineTo(ex - headLen * Math.cos(angle + 0.4), ey - headLen * Math.sin(angle + 0.4));
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawBlocks() {
+  for (const block of state.blocks) {
+    ctx.fillStyle = block.type.color;
+    ctx.fillRect(block.x + 1, block.y + 1, block.w - 2, block.h - 2);
+
+    // Shine effect
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.fillRect(block.x + 2, block.y + 2, block.w - 4, 6);
+
+    // Fixed block indicator
+    if (block.fixed) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(block.x + 2, block.y + 2, block.w - 4, block.h - 4);
+    }
+
+    // Restitution label
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = 'bold 10px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(Math.round(block.type.restitution * 100) + '%',
+      block.x + block.w / 2, block.y + block.h / 2 + 4);
+  }
+}
+
+function drawGhostBlock() {
+  if (state.phase !== 'SETUP') return;
+  if (state.mouseGX < 0 || state.mouseGY < 0) return;
+  if (!state.palette[state.selectedType] || state.palette[state.selectedType] <= 0) return;
+
+  // Check if valid placement
+  const col = state.mouseGX;
+  const row = state.mouseGY;
+  const s = STAGES[state.stageIdx];
+  if (col === s.launch.col && row === s.launch.row) return;
+  const goal = s.goal;
+  if (col >= goal.col && col < goal.col + goal.w &&
+      row >= goal.row && row < goal.row + goal.h) return;
+  for (const b of state.blocks) {
+    if (b.col === col && b.row === row) return;
+  }
+
+  const bt = BLOCK_TYPES[state.selectedType];
+  ctx.fillStyle = bt.color + '55';
+  ctx.strokeStyle = bt.color + 'aa';
+  ctx.lineWidth = 2;
+  ctx.fillRect(col * GRID, row * GRID, GRID, GRID);
+  ctx.strokeRect(col * GRID, row * GRID, GRID, GRID);
+}
+
+function drawBall() {
+  const ball = state.ball;
+  if (!ball || ball.dead) return;
+
+  // Trail
+  for (let i = 0; i < state.trail.length; i++) {
+    const t = state.trail[i];
+    const alpha = (i / state.trail.length) * 0.4;
+    const r = ball.radius * (i / state.trail.length) * 0.8;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, Math.max(r, 1), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(100,180,255,${alpha})`;
+    ctx.fill();
+  }
+
+  // Ball shadow
+  ctx.beginPath();
+  ctx.ellipse(ball.x, ball.y + ball.radius * 0.8, ball.radius * 0.8, ball.radius * 0.3, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fill();
+
+  // Ball body
+  const gradient = ctx.createRadialGradient(
+    ball.x - ball.radius * 0.3, ball.y - ball.radius * 0.3, ball.radius * 0.1,
+    ball.x, ball.y, ball.radius
+  );
+  gradient.addColorStop(0, '#ffffff');
+  gradient.addColorStop(0.3, '#7ec8ff');
+  gradient.addColorStop(1, '#1a6aab');
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+}
+
+function drawBallSetup() {
+  if (state.phase !== 'SETUP') return;
+  const s = STAGES[state.stageIdx];
+  const lx = (s.launch.col + 0.5) * GRID;
+  const ly = (s.launch.row + 0.5) * GRID;
+
+  // Ball at launch position
+  const gradient = ctx.createRadialGradient(
+    lx - BALL_RADIUS * 0.3, ly - BALL_RADIUS * 0.3, BALL_RADIUS * 0.1,
+    lx, ly, BALL_RADIUS
+  );
+  gradient.addColorStop(0, '#ffffff');
+  gradient.addColorStop(0.3, '#7ec8ff');
+  gradient.addColorStop(1, '#1a6aab');
+  ctx.beginPath();
+  ctx.arc(lx, ly, BALL_RADIUS, 0, Math.PI * 2);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+
+  drawGrid();
+  drawBottomLine();
+  drawGoal();
+  drawLaunchIndicator();
+  drawGhostBlock();
+  drawBlocks();
+
+  if (state.phase === 'SETUP') {
+    drawBallSetup();
+  } else {
+    drawBall();
+  }
+
+  state.frameCount++;
+}
+
+// ===================== GAME LOOP =====================
+function gameLoop() {
+  if (state.phase === 'RUNNING') {
+    stepPhysics();
+  }
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+// ===================== INIT =====================
+loadStage(0);
+gameLoop();
+</script>
+</body>
+</html>
